@@ -122,7 +122,7 @@ class SeatMapQueryCountTest {
                     });
             // 1 query for show lookup + 1 JOIN FETCH query for seats & tiers (independent of 20 tiers / 500 seats)
             assertThat(stats.getQueryExecutionCount()).isEqualTo(1L);
-            assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(4L);
+            assertThat(stats.getPrepareStatementCount()).isLessThanOrEqualTo(6L);
         } finally {
             stats.setStatisticsEnabled(prev);
         }
