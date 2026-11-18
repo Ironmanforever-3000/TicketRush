@@ -1,0 +1,63 @@
+{
+  "scenario": "Scenario B",
+  "timestamp": "2026-11-18T16:11:59.000Z",
+  "showId": 13,
+  "totalUsers": 5000,
+  "totalSeats": 100,
+  "queueDepthInitial": 5000,
+  "queueDrainingSnapshots": [
+    {
+      "admittedSoFar": 100,
+      "remainingQueue": 4900,
+      "holds201": 68,
+      "holds409": 32
+    },
+    {
+      "admittedSoFar": 200,
+      "remainingQueue": 4800,
+      "holds201": 87,
+      "holds409": 113
+    },
+    {
+      "admittedSoFar": 300,
+      "remainingQueue": 4700,
+      "holds201": 98,
+      "holds409": 202
+    },
+    {
+      "admittedSoFar": 400,
+      "remainingQueue": 4600,
+      "holds201": 100,
+      "holds409": 300
+    },
+    {
+      "admittedSoFar": 1000,
+      "remainingQueue": 4000,
+      "holds201": 100,
+      "holds409": 900
+    }
+  ],
+  "successfulHolds": 100,
+  "conflictHolds": 900,
+  "rateLimitedHolds": 0,
+  "successfulBookings": 100,
+  "ticketsGenerated": 100,
+  "qrCodesGenerated": 100,
+  "salesSummaryVerified": true,
+  "organizerSalesSummary": {
+    "organizerId": 116,
+    "totalTicketsSold": 100,
+    "totalRevenueCents": 500000
+  },
+  "asyncWorkerConsumerGroups": {
+    "ticket-generation": 100,
+    "sales-aggregation": 100,
+    "email-notification": 100
+  },
+  "webSocketEventsReceived": {
+    "held": 100,
+    "sold": 100,
+    "total": 200,
+    "connectionCrashed": false
+  }
+}
