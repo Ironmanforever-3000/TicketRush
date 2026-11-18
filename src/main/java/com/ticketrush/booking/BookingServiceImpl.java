@@ -30,8 +30,6 @@ import java.util.concurrent.ConcurrentMap;
 @Service
 public class BookingServiceImpl implements BookingService {
 
-    private static final ConcurrentMap<UUID, Object> IDEMPOTENCY_LOCKS = new ConcurrentHashMap<>();
-
     private final BookingRepository bookingRepository;
     private final BookingSeatRepository bookingSeatRepository;
     private final OutboxRepository outboxRepository;
@@ -72,108 +70,120 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public BookingCreationResult createBooking(Long userId, UUID idempotencyKey, BookingRequest request) {
-        Object lock = IDEMPOTENCY_LOCKS.computeIfAbsent(idempotencyKey, key -> new Object());
+        List<Long> seatIds = request.seatIds().stream()
+                .distinct()
+                .sorted()
+                .toList();
 
-        synchronized (lock) {
-            try {
-                List<Long> seatIds = request.seatIds().stream()
-                        .distinct()
-                        .sorted()
-                        .toList();
+        // 1. Check idempotency reuse directly (optimization)
+        Optional<Booking> existing = bookingRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+        if (existing.isPresent()) {
+            Booking booking = existing.get();
+            validateIdempotencyReuse(booking, userId, request.showId(), seatIds);
+            return new BookingCreationResult(toResponse(booking), false);
+        }
 
-                // 1. Check idempotency reuse directly (optimization)
-                Optional<Booking> existing = bookingRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
-                if (existing.isPresent()) {
-                    Booking booking = existing.get();
+        // 2. Load Show and Hold
+        Show show = showRepository.findById(request.showId())
+                .orElseThrow(() -> new ResourceNotFoundException("Show not found"));
+
+        Hold hold;
+        try {
+            hold = findValidHold(userId, request.showId(), seatIds);
+        } catch (SeatUnavailableException e) {
+            // A concurrent request with the same idempotency key may have confirmed the hold and is committing
+            for (int retry = 0; retry < 10; retry++) {
+                Optional<Booking> concurrent = bookingRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+                if (concurrent.isPresent()) {
+                    Booking booking = concurrent.get();
                     validateIdempotencyReuse(booking, userId, request.showId(), seatIds);
                     return new BookingCreationResult(toResponse(booking), false);
                 }
-
-                // 2. Load Show and Hold
-                Show show = showRepository.findById(request.showId())
-                        .orElseThrow(() -> new ResourceNotFoundException("Show not found"));
-
-                Hold hold = findValidHold(userId, request.showId(), seatIds);
-
-                // 3. Calculate total
-                List<Seat> seats = seatRepository.findAllById(seatIds);
-                long totalCents = calculateTotal(seats);
-
-                // 4. Insert booking atomically
-                Optional<Long> inserted = bookingRepository.insertIfAbsent(
-                        userId,
-                        show.getId(),
-                        hold.getId(),
-                        totalCents,
-                        idempotencyKey
-                );
-
-                if (inserted.isEmpty()) {
-                    Booking duplicate = bookingRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                            .orElseThrow(() -> new IllegalStateException("Booking should exist if insertIfAbsent returned empty"));
-                    validateIdempotencyReuse(duplicate, userId, request.showId(), seatIds);
-                    return new BookingCreationResult(toResponse(duplicate), false);
-                }
-
-                Long bookingId = inserted.get();
-
-                // 5. Convert HELD -> SOLD
-                int updated = seatRepository.confirmHeldSeats(seatIds, request.showId(), userId);
-                if (updated != seatIds.size()) {
-                    throw new SeatUnavailableException("One or more seats are no longer valid, or hold expired");
-                }
-
-                Booking booking = bookingRepository.findById(bookingId).orElseThrow();
-
-                // 6. Create booking_seats rows
-                List<BookingSeat> bookingSeats = new ArrayList<>();
-                for (Seat seat : seats) {
-                    BookingSeat bookingSeat = new BookingSeat();
-                    bookingSeat.setId(new BookingSeatId(booking.getId(), seat.getId()));
-                    bookingSeat.setBooking(booking);
-                    bookingSeat.setSeat(seat);
-                    bookingSeat.setPriceCents(seat.getTier().getPriceCents());
-                    bookingSeats.add(bookingSeat);
-                }
-                bookingSeatRepository.saveAll(bookingSeats);
-                ticketService.issueForBooking(booking.getId(), show.getId(), seatIds);
-
-                // 7. Update booking -> CONFIRMED
-                booking.setStatus(BookingStatus.CONFIRMED);
-                booking.getBookingSeats().addAll(bookingSeats); // For response generation
-                bookingRepository.save(booking);
-
-                hold.setStatus(HoldStatus.CONFIRMED);
-                holdRepository.save(hold);
-
-                // 8. Write outbox event
-                String payloadJson;
                 try {
-                    payloadJson = objectMapper.writeValueAsString(Map.of(
-                            "booking_id", booking.getId(),
-                            "show_id", show.getId(),
-                            "seat_ids", seatIds,
-                            "user_id", userId,
-                            "total_cents", booking.getTotalCents()));
-                } catch (Exception ex) {
-                    throw new RuntimeException("Failed to serialize outbox event payload", ex);
+                    Thread.sleep(20);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
                 }
-
-                OutboxEvent event = new OutboxEvent();
-                event.setAggregateType("BOOKING");
-                event.setAggregateId(booking.getId());
-                event.setEventType("BOOKING_CONFIRMED");
-                event.setPayload(payloadJson);
-                event.setCreatedAt(OffsetDateTime.now());
-
-                outboxRepository.save(event);
-                seatStateOutboxWriter.write(request.showId(), seatIds, "SOLD");
-
-                return new BookingCreationResult(toResponse(booking), true);
-            } finally {
-                IDEMPOTENCY_LOCKS.remove(idempotencyKey, lock);
             }
+            throw e;
         }
+
+        // 3. Calculate total
+        List<Seat> seats = seatRepository.findAllById(seatIds);
+        long totalCents = calculateTotal(seats);
+
+        // 4. Insert booking atomically
+        Optional<Long> inserted = bookingRepository.insertIfAbsent(
+                userId,
+                show.getId(),
+                hold.getId(),
+                totalCents,
+                idempotencyKey
+        );
+
+        if (inserted.isEmpty()) {
+            Booking duplicate = bookingRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
+                    .orElseThrow(() -> new IllegalStateException("Booking should exist if insertIfAbsent returned empty"));
+            validateIdempotencyReuse(duplicate, userId, request.showId(), seatIds);
+            return new BookingCreationResult(toResponse(duplicate), false);
+        }
+
+        Long bookingId = inserted.get();
+
+        // 5. Convert HELD -> SOLD
+        int updated = seatRepository.confirmHeldSeats(seatIds, request.showId(), userId);
+        if (updated != seatIds.size()) {
+            throw new SeatUnavailableException("One or more seats are no longer valid, or hold expired");
+        }
+
+        Booking booking = bookingRepository.findById(bookingId).orElseThrow();
+
+        // 6. Create booking_seats rows
+        List<BookingSeat> bookingSeats = new ArrayList<>();
+        for (Seat seat : seats) {
+            BookingSeat bookingSeat = new BookingSeat();
+            bookingSeat.setId(new BookingSeatId(booking.getId(), seat.getId()));
+            bookingSeat.setBooking(booking);
+            bookingSeat.setSeat(seat);
+            bookingSeat.setPriceCents(seat.getTier().getPriceCents());
+            bookingSeats.add(bookingSeat);
+        }
+        bookingSeatRepository.saveAll(bookingSeats);
+        ticketService.issueForBooking(booking.getId(), show.getId(), seatIds);
+
+        // 7. Update booking -> CONFIRMED
+        booking.setStatus(BookingStatus.CONFIRMED);
+        booking.getBookingSeats().addAll(bookingSeats); // For response generation
+        bookingRepository.save(booking);
+
+        hold.setStatus(HoldStatus.CONFIRMED);
+        holdRepository.save(hold);
+
+        // 8. Write outbox event
+        String payloadJson;
+        try {
+            payloadJson = objectMapper.writeValueAsString(Map.of(
+                    "booking_id", booking.getId(),
+                    "show_id", show.getId(),
+                    "seat_ids", seatIds,
+                    "user_id", userId,
+                    "total_cents", booking.getTotalCents()));
+        } catch (Exception ex) {
+            throw new RuntimeException("Failed to serialize outbox event payload", ex);
+        }
+
+        OutboxEvent event = new OutboxEvent();
+        event.setAggregateType("BOOKING");
+        event.setAggregateId(booking.getId());
+        event.setEventType("BOOKING_CONFIRMED");
+        event.setPayload(payloadJson);
+        event.setCreatedAt(OffsetDateTime.now());
+
+        outboxRepository.save(event);
+        seatStateOutboxWriter.write(request.showId(), seatIds, "SOLD");
+
+        return new BookingCreationResult(toResponse(booking), true);
     }
 
     private Hold findValidHold(Long userId, Long showId, List<Long> seatIds) {
