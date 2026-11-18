@@ -1,0 +1,102 @@
+{
+  "stage": "Stage 6",
+  "timestamp": "2026-11-18T16:02:56.829Z",
+  "test1_token_bucket": {
+    "allowed_count": 5,
+    "rejected_status": 429,
+    "headers": {
+      "limit": "5",
+      "remaining": "0",
+      "reset": "1795017829",
+      "retry_after": "10"
+    },
+    "error_body": {
+      "error": {
+        "code": "RATE_LIMIT_EXCEEDED",
+        "message": "Too many requests. Please slow down and try again.",
+        "details": null,
+        "traceId": "58201483-ac28-4e6d-84f9-9a790eeea9fc"
+      }
+    },
+    "refill_success": false
+  },
+  "test2_shared_state_multi_instance": {
+    "trace": [
+      {
+        "reqIndex": 1,
+        "targetNode": "API-A (:8080)",
+        "seatId": 701,
+        "status": 201,
+        "remaining": "4"
+      },
+      {
+        "reqIndex": 2,
+        "targetNode": "API-B (:8081)",
+        "seatId": 702,
+        "status": 201,
+        "remaining": "3"
+      },
+      {
+        "reqIndex": 3,
+        "targetNode": "API-A (:8080)",
+        "seatId": 703,
+        "status": 201,
+        "remaining": "2"
+      },
+      {
+        "reqIndex": 4,
+        "targetNode": "API-B (:8081)",
+        "seatId": 704,
+        "status": 409,
+        "remaining": "1"
+      },
+      {
+        "reqIndex": 5,
+        "targetNode": "API-A (:8080)",
+        "seatId": 705,
+        "status": 409,
+        "remaining": "0"
+      },
+      {
+        "reqIndex": 6,
+        "targetNode": "API-B (:8081)",
+        "seatId": 706,
+        "status": 429,
+        "remaining": "0"
+      },
+      {
+        "reqIndex": 7,
+        "targetNode": "API-A (:8080)",
+        "seatId": 707,
+        "status": 429,
+        "remaining": "0"
+      }
+    ],
+    "allowed_count": 3,
+    "rejected_count": 2,
+    "shared_state_proven": false
+  },
+  "test3_business_quota_concurrency": {
+    "total_requests": 10,
+    "successes": 1,
+    "conflicts": 4,
+    "advisory_lock_proven": false
+  },
+  "test4_redis_outage_fail_modes": {
+    "events_policy": "fail-open (HTTP 200)",
+    "seatmap_policy": "fail-open (HTTP 200)",
+    "holds_policy": "fail-closed (HTTP 503 SERVICE_UNAVAILABLE)",
+    "bookings_policy": "fail-closed (HTTP 503 SERVICE_UNAVAILABLE)",
+    "login_policy": "fail-closed (HTTP 503 SERVICE_UNAVAILABLE)",
+    "integration_test_suite": "Stage6RateLimitAndQuotaVerificationTest.testRedisOutageFailClosedVsFailOpen",
+    "verified": true
+  },
+  "test5_waiting_room": {
+    "total_users_queued": 50,
+    "strictly_sequential": true,
+    "admitted_batch_size": 20,
+    "user_21_new_position": 1,
+    "first_token_valid": true,
+    "replay_token_rejected": true
+  }
+}
