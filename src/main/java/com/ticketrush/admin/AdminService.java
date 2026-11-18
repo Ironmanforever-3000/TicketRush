@@ -67,7 +67,7 @@ public class AdminService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + userId));
         user.setActive(false);
-        user = userRepository.save(user);
+        user = userRepository.saveAndFlush(user);
         refreshTokenRepository.revokeAllByUserId(userId, OffsetDateTime.now());
         return new AdminUserSuspensionResponse(
                 user.getId(),

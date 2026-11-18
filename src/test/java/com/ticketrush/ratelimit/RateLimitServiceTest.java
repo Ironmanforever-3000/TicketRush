@@ -60,13 +60,13 @@ class RateLimitServiceTest extends AbstractWorkerIntegrationTest {
 
     @Test
     void tokensRefillOverTime() throws Exception {
-        var policy = new RateLimitPolicy("test-refill", 2, 50.0, 1);   // fast refill so the test stays quick
+        var policy = new RateLimitPolicy("test-refill", 2, 5.0, 1);   // 1 token per 200ms
         String key = "ratelimit:test-refill:" + UUID.randomUUID();
         rateLimiter.consume(key, policy);
         rateLimiter.consume(key, policy);
         assertThat(rateLimiter.consume(key, policy).allowed()).isFalse();
 
-        Thread.sleep(100);   // ~5 tokens worth of refill at 50/sec
+        Thread.sleep(300);   // ~1.5 tokens worth of refill at 5/sec (> 200ms per token)
         assertThat(rateLimiter.consume(key, policy).allowed()).isTrue();
     }
 
