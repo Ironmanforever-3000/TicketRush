@@ -24,7 +24,7 @@ class GracefulShutdownTest extends AbstractWorkerIntegrationTest {
             return new StreamEventHandler() {
                 public String group() { return "ticket-generation"; }
                 public Set<String> eventTypes() { return Set.of("SLOW"); }
-                public void handle(StreamEvent e) throws InterruptedException { Thread.sleep(2000); }
+                public void handle(StreamEvent e) throws InterruptedException { Thread.sleep(2500); }
             };
         }
     }
