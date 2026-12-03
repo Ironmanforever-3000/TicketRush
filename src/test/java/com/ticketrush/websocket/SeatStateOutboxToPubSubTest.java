@@ -10,6 +10,7 @@ import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -31,11 +32,38 @@ class SeatStateOutboxToPubSubTest extends AbstractWorkerIntegrationTest {
         container.afterPropertiesSet();
         container.start();
         try {
+            // Ensure async Lettuce SUBSCRIBE is active on Redis before publishing outbox rows.
+            String readyToken = "__sub_ready__:" + UUID.randomUUID();
+            boolean subscribed = false;
+            long subDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < subDeadline && !subscribed) {
+                redis.convertAndSend("ticketrush:seat-updates", readyToken);
+                String probe = blocking.poll(100, TimeUnit.MILLISECONDS);
+                if (readyToken.equals(probe)) {
+                    subscribed = true;
+                }
+            }
+            assertThat(subscribed).isTrue();
+            // Drain any leftover unpublished rows from prior tests so this batch starts clean.
+            while (batchService.publishBatch() > 0) {
+                // intentionally drained
+            }
+            blocking.clear();
+
             HoldFixture f = holdSeats(2);
             assertThat(batchService.publishBatch()).isGreaterThanOrEqualTo(1);
 
-            String received = blocking.poll(5, TimeUnit.SECONDS);
-            assertThat(received).isNotNull().contains("HELD").contains(f.showId().toString());
+            String matched = null;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (System.nanoTime() < deadline) {
+                long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                String msg = blocking.poll(Math.max(remainingMs, 1), TimeUnit.MILLISECONDS);
+                if (msg != null && msg.contains("HELD") && msg.contains(f.showId().toString())) {
+                    matched = msg;
+                    break;
+                }
+            }
+            assertThat(matched).isNotNull().contains("HELD").contains(f.showId().toString());
 
             var streamEntries = redis.opsForStream().range("ticketrush:events", Range.unbounded());
             assertThat(streamEntries).noneMatch(r -> "SEAT_STATE_CHANGED".equals(r.getValue().get("eventType")));
