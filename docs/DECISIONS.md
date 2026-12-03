@@ -122,3 +122,16 @@ and all downstream consumers must be idempotent.
 - **Idempotency Scope:** The unique constraint is `(user_id, idempotency_key)`, not the key alone. One user's key cannot return another user's booking.
 - **Idempotency Flow:** Only the request that wins the insert may call payment. A duplicate that arrives while the booking is PENDING should get the current state back. The same key with a different body should be rejected.
 - **Database Backstop:** A unique constraint on `booking_seats (seat_id)` ensures a seat can appear in only one confirmed booking, plus a `CHECK` that `HELD` implies `held_by` and `held_expires_at` are set. This mathematically proves no oversell instead of just asserting it in application code.
+
+## 009 — Readiness vs Liveness Probes & Dependency Isolation
+
+We split Kubernetes health probes strictly into independent `liveness` and `readiness` groups under Spring Boot Actuator:
+
+- **Liveness (`/livez`, `/actuator/health/liveness`)** checks **`livenessState` only** (zero external dependencies: no PostgreSQL, no Redis).
+  - **Reasoning:** A Pod restart cannot heal an external PostgreSQL or Redis outage. Making liveness depend on downstream infrastructure triggers cascading restart storms across all replicas and creates thundering-herd reconnection spikes when the dependency recovers.
+- **Readiness (`/readyz`, `/actuator/health/readiness`)** checks **`readinessState` + `postgres` (`PostgresHealthIndicator` with a 2-second bounded `SELECT 1`)** and **explicitly excludes Redis**.
+  - **Reasoning for including PostgreSQL:** PostgreSQL is the durable, authoritative source of truth for holds, bookings, tickets, shows, and ownership; without PostgreSQL, nearly every API request fails. Bounding the readiness query to 2s avoids blocking kubelet probes up to HikariCP's 30s `connectionTimeout`.
+  - **Reasoning for excluding Redis:** Phase 6 intentionally implemented per-path graceful degradation in `RateLimitInterceptor`, `CacheAsideService`, `SeatMapCache`, and `RedisHoldFastPath`. When Redis is unavailable, read traffic (`GET /api/v1/events`, `GET /api/v1/shows/{id}/seatmap`) fails open and falls back cleanly to PostgreSQL, while write/auth traffic (`holds`, `bookings`, `login`) fails closed with HTTP `503`. Including Redis in readiness would evict healthy Pods from Service endpoints during a transient Redis blip and defeat the degraded-mode design.
+- **Spring Boot `4.1.1` probe alias validation:** `AdditionalHealthEndpointPath.validateValue()` enforces single-segment paths (`'value' must contain only one segment.`), rejecting multi-segment aliases such as `"server:/health/live"`. We therefore configure `"server:/livez"` and `"server:/readyz"` (matching Spring Boot 4's `AvailabilityProbesHealthEndpointGroups` defaults) and permit `/livez`, `/readyz`, `/actuator/health`, `/actuator/health/liveness`, and `/actuator/health/readiness` in `SecurityConfig` while keeping `show-details: when-authorized` and `show-components: when-authorized`.
+- **Shutdown ordering:** `server.shutdown=graceful` and `spring.lifecycle.timeout-per-shutdown-phase=45s` (`45,000 ms`) exceed `StreamConsumerRunner`'s `app.worker.shutdown-drain-timeout-ms=35000` (`35,000 ms`) by 10 seconds so in-flight HTTP requests and Redis Stream consumer jobs finish draining cleanly on `SIGTERM`.
+

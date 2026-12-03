@@ -1,8 +1,9 @@
 package com.ticketrush.seat;
 
-import com.ticketrush.cache.SeatMapCache;
+import com.ticketrush.cache.SeatCacheVersionBumpEvent;
 import com.ticketrush.outbox.OutboxEvent;
 import com.ticketrush.outbox.OutboxRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,12 +16,12 @@ import java.util.List;
 public class SeatStateOutboxWriter {
     private final OutboxRepository outbox;
     private final ObjectMapper mapper;
-    private final SeatMapCache seatMapCache;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public SeatStateOutboxWriter(OutboxRepository outbox, ObjectMapper mapper, SeatMapCache seatMapCache) {
+    public SeatStateOutboxWriter(OutboxRepository outbox, ObjectMapper mapper, ApplicationEventPublisher eventPublisher) {
         this.outbox = outbox;
         this.mapper = mapper;
-        this.seatMapCache = seatMapCache;
+        this.eventPublisher = eventPublisher;
     }
 
     /** Must run inside the caller's own transaction — the seat update and this outbox row
@@ -44,7 +45,7 @@ public class SeatStateOutboxWriter {
             throw new IllegalStateException("Failed to serialize seat state event", ex);
         }
 
-        // Bump the seatmap cache version so stale reads expire naturally
-        seatMapCache.bumpVersion(showId, e.getId());
+        // Publish event so CacheVersionService bumps Redis version AFTER commit
+        eventPublisher.publishEvent(new SeatCacheVersionBumpEvent(showId, e.getId()));
     }
 }

@@ -1,22 +1,26 @@
 spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 45s
   test:
     database:
       replace: none
   datasource:
-    url: jdbc:h2:mem:ticketrush-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
-    username: sa
-    password: 
+    url: ${TEST_DB_URL}
+    username: ${TEST_DB_USERNAME}
+    password: ${TEST_DB_PASSWORD}
     driver-class-name: org.h2.Driver
     hikari:
       maximum-pool-size: 5
   jpa:
-    database-platform: org.hibernate.dialect.H2Dialect
+    open-in-view: false
     hibernate:
       ddl-auto: create-drop
   flyway:
     enabled: false
   data:
     redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
       repositories:
         enabled: false
 
@@ -31,6 +35,17 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+      show-components: when-authorized
+      probes:
+        enabled: true
+        add-additional-paths: true
+      group:
+        liveness:
+          include: livenessState
+          additional-path: "server:/livez"
+        readiness:
+          include: readinessState,postgres
+          additional-path: "server:/readyz"
 
 app:
   redis:
@@ -40,10 +55,10 @@ app:
     allowed-origins: http://localhost:5173
   jwt:
     issuer: ticketrush-api
-    secret-base64: dGVzdC1vbmx5LXNlY3JldC10ZXN0LW9ubHktc2VjcmV0LXRlc3Qtb25seS1zZWNyZXQ=
+    secret-base64: ${JWT_SECRET_BASE64}
     access-token-expiration: 900
   ticket:
-    secret: "test-ticket-secret-32-bytes-long-123456"
+    secret: ${TICKET_SECRET}
   checkin:
     opens-before-start: PT3H
     closes-after-start: PT12H
@@ -67,3 +82,4 @@ app:
     max-delay-ms: 10000
     pending-idle-seconds: 30
     idempotency-ttl-days: 14
+    shutdown-drain-timeout-ms: 35000

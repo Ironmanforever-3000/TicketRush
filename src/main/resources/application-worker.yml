@@ -2,7 +2,7 @@ spring:
   main:
     web-application-type: none
   lifecycle:
-    timeout-per-shutdown-phase: 40s
+    timeout-per-shutdown-phase: 45s
 
 app:
   worker:

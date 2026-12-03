@@ -3,20 +3,14 @@ package com.ticketrush.security;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.ticketrush.AbstractIntegrationTest;
 import com.ticketrush.auth.*;
-import com.ticketrush.event.EventStatus;
-import com.ticketrush.event.dto.EventCreateRequest;
 import com.ticketrush.event.dto.EventUpdateRequest;
-import com.ticketrush.show.Show;
 import com.ticketrush.show.ShowStatus;
 import com.ticketrush.show.dto.SeatTierRequest;
 import com.ticketrush.show.dto.ShowCreateRequest;
-import com.ticketrush.show.dto.ShowUpdateRequest;
-import com.ticketrush.ticket.TicketRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -39,9 +33,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTest {
 
-    @Autowired private AuthService authService;
-    @Autowired private TicketRepository ticketRepository;
-    @Value("${app.jwt.secret-base64}") private String secretBase64;
+    @Autowired
+    private AuthService authService;
+    @Value("${app.jwt.secret-base64}")
+    private String secretBase64;
 
     private String buildToken(String secret, String role, Long userId, Duration ttl) {
         byte[] secretBytes;
@@ -63,24 +58,25 @@ public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTe
                 .issuedAt(iat)
                 .expiresAt(exp)
                 .build();
-        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .getTokenValue();
     }
 
     @Test
     @DisplayName("1. Role Injection Defense: Submitted ADMIN role in registration is strictly ignored")
     void registrationRoleInjection_strictlyIgnored() throws Exception {
         String payload = """
-            {
-                "name": "Attacker",
-                "email": "attacker-%s@example.com",
-                "password": "Password123!",
-                "role": "ADMIN"
-            }
-        """.formatted(UUID.randomUUID().toString().substring(0, 8));
+                    {
+                        "name": "Attacker",
+                        "email": "attacker-%s@example.com",
+                        "password": "Password123!",
+                        "role": "ADMIN"
+                    }
+                """.formatted(UUID.randomUUID().toString().substring(0, 8));
 
         mvc.perform(post("/api/v1/auth/register")
-                        .contentType(APPLICATION_JSON)
-                        .content(payload))
+                .contentType(APPLICATION_JSON)
+                .content(payload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("CUSTOMER"));
     }
@@ -95,7 +91,8 @@ public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTe
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage("Invalid email or password");
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("nonexistent-" + UUID.randomUUID() + "@example.com", "SomePassword123!")))
+        assertThatThrownBy(() -> authService
+                .login(new LoginRequest("nonexistent-" + UUID.randomUUID() + "@example.com", "SomePassword123!")))
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessage("Invalid email or password");
     }
@@ -116,7 +113,8 @@ public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTe
                 .andExpect(status().isUnauthorized());
 
         // Forged signature (different secret key)
-        String fakeSecret = Base64.getEncoder().encodeToString("fake-secret-key-32-bytes-long-padding!!".getBytes(StandardCharsets.UTF_8));
+        String fakeSecret = Base64.getEncoder()
+                .encodeToString("fake-secret-key-32-bytes-long-padding!!".getBytes(StandardCharsets.UTF_8));
         String forged = buildToken(fakeSecret, "ADMIN", 1L, Duration.ofMinutes(15));
         mvc.perform(get("/api/v1/admin/health").header("Authorization", "Bearer " + forged))
                 .andExpect(status().isUnauthorized());
@@ -194,41 +192,41 @@ public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTe
 
         // 6a. Bob CANNOT edit Alice's event
         mvc.perform(patch("/api/v1/events/{id}", eventId)
-                        .header("Authorization", bearer(bob.token()))
-                        .contentType(APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new EventUpdateRequest("Bob Hack", null, null, null))))
+                .header("Authorization", bearer(bob.token()))
+                .contentType(APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new EventUpdateRequest("Bob Hack", null, null, null))))
                 .andExpect(status().isForbidden());
 
         // 6b. Bob CANNOT delete Alice's event
         mvc.perform(delete("/api/v1/events/{id}", eventId)
-                        .header("Authorization", bearer(bob.token())))
+                .header("Authorization", bearer(bob.token())))
                 .andExpect(status().isForbidden());
 
         // 6c. Bob CANNOT schedule a show under Alice's event
         mvc.perform(post("/api/v1/shows")
-                        .header("Authorization", bearer(bob.token()))
-                        .contentType(APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new ShowCreateRequest(
-                                eventId, venueId,
-                                OffsetDateTime.now().plusDays(2), OffsetDateTime.now().plusHours(1),
-                                OffsetDateTime.now().plusDays(1), ShowStatus.SCHEDULED,
-                                List.of(new SeatTierRequest("VIP", 1000L, "USD"))))))
+                .header("Authorization", bearer(bob.token()))
+                .contentType(APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new ShowCreateRequest(
+                        eventId, venueId,
+                        OffsetDateTime.now().plusDays(2), OffsetDateTime.now().plusHours(1),
+                        OffsetDateTime.now().plusDays(1), ShowStatus.SCHEDULED,
+                        List.of(new SeatTierRequest("VIP", 1000L, "USD"))))))
                 .andExpect(status().isForbidden());
 
         // 6d. Bob CANNOT read Alice's show sales stats
         mvc.perform(get("/api/v1/organizer/shows/{id}/stats", showId)
-                        .header("Authorization", bearer(bob.token())))
+                .header("Authorization", bearer(bob.token())))
                 .andExpect(status().isForbidden());
 
         // 6e. Alice CAN view her own stats
         mvc.perform(get("/api/v1/organizer/shows/{id}/stats", showId)
-                        .header("Authorization", bearer(aliceFixture.organizer().token())))
+                .header("Authorization", bearer(aliceFixture.organizer().token())))
                 .andExpect(status().isOk());
 
         // 6f. ADMIN can access Alice's stats
         TestUser admin = createUser(Role.ADMIN);
         mvc.perform(get("/api/v1/organizer/shows/{id}/stats", showId)
-                        .header("Authorization", bearer(admin.token())))
+                .header("Authorization", bearer(admin.token())))
                 .andExpect(status().isOk());
     }
 
@@ -242,17 +240,17 @@ public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTe
 
         // 7a. First scan -> ADMIT (200 OK)
         mvc.perform(post("/api/v1/shows/{id}/checkin", showId)
-                        .header("Authorization", bearer(organizer.token()))
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"code\":\"%s\"}".formatted(ticketCode)))
+                .header("Authorization", bearer(organizer.token()))
+                .contentType(APPLICATION_JSON)
+                .content("{\"code\":\"%s\"}".formatted(ticketCode)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result").value("ADMIT"));
 
         // 7b. Second scan (Replay Attack) -> ALREADY_USED (409 Conflict)
         mvc.perform(post("/api/v1/shows/{id}/checkin", showId)
-                        .header("Authorization", bearer(organizer.token()))
-                        .contentType(APPLICATION_JSON)
-                        .content("{\"code\":\"%s\"}".formatted(ticketCode)))
+                .header("Authorization", bearer(organizer.token()))
+                .contentType(APPLICATION_JSON)
+                .content("{\"code\":\"%s\"}".formatted(ticketCode)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.result").value("ALREADY_USED"));
 
@@ -270,9 +268,9 @@ public class Stage3SecurityAndRbacVerificationTest extends AbstractIntegrationTe
             futures.add(pool.submit(() -> {
                 start.await();
                 return mvc.perform(post("/api/v1/shows/{id}/checkin", showId2)
-                                .header("Authorization", bearer(organizer2.token()))
-                                .contentType(APPLICATION_JSON)
-                                .content("{\"code\":\"%s\"}".formatted(ticketCode2)))
+                        .header("Authorization", bearer(organizer2.token()))
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"code\":\"%s\"}".formatted(ticketCode2)))
                         .andReturn().getResponse().getStatus();
             }));
         }

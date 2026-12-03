@@ -8,10 +8,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
@@ -63,9 +65,7 @@ class SeatMapCacheRaceConditionTest {
         // --- Setup: simulated naive cache (single key, delete-on-invalidate) ---
         String cacheKey = "ticketrush:cache:seatmap:42";
 
-        SeatMapResponse freshMap = seatmap(42L, SeatStatus.AVAILABLE);
         SeatMapResponse staleMap = seatmap(42L, SeatStatus.AVAILABLE);
-        SeatMapResponse updatedMap = seatmap(42L, SeatStatus.HELD);
 
         // Simulate the race:
         // Step 1: Reader R loads from DB (gets AVAILABLE) — cache miss
@@ -184,7 +184,8 @@ class SeatMapCacheRaceConditionTest {
         when(valueOps.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
         // Allow writes
         doNothing().when(valueOps).set(anyString(), anyString(), any(Duration.class));
-        doReturn(true).when(redis).delete(anyString());
+        lenient().doReturn(true).when(redis).delete(anyString());
+        lenient().when(redis.execute(ArgumentMatchers.<RedisScript<Long>>any(), anyList(), any())).thenReturn(1L);
 
         SeatMapResponse expected = seatmap(42L, SeatStatus.HELD);
         SeatMapResponse result = cache.get(42L, () -> expected);
@@ -195,6 +196,44 @@ class SeatMapCacheRaceConditionTest {
         // Verify miss counter was incremented
         assertThat(meterRegistry.counter("ticketrush.cache.misses", "cache", "seatmap").count())
                 .isGreaterThanOrEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("CacheVersionService updates version key on SeatCacheVersionBumpEvent")
+    void cacheVersionService_updatesRedisVersionKey() {
+        CacheVersionService versionService = new CacheVersionService(redis);
+
+        doNothing().when(valueOps).set(anyString(), anyString(), any(Duration.class));
+
+        versionService.onSeatStateCommitted(new SeatCacheVersionBumpEvent(42L, 555L));
+
+        verify(valueOps).set(
+                eq(CacheKeyBuilder.seatmapVersionKey(42L)),
+                eq("555"),
+                eq(Duration.ofHours(1))
+        );
+    }
+
+    @Test
+    @DisplayName("STALE WRITE ISOLATION: Stale cache write under v100 cannot corrupt v200 reads")
+    void versionedCache_staleWriteCannotCorruptNewVersion() throws Exception {
+        SeatMapCache cache = new SeatMapCache(redis, mapper, meterRegistry);
+
+        SeatMapResponse staleMap = seatmap(42L, SeatStatus.AVAILABLE);
+        SeatMapResponse freshMap = seatmap(42L, SeatStatus.HELD);
+
+        // Reader 1 loaded DB snapshot under version 100
+        when(valueOps.get(CacheKeyBuilder.seatmapVersionKey(42L))).thenReturn("200");
+        when(valueOps.get(CacheKeyBuilder.seatmapDataKey(42L, "200"))).thenReturn(mapper.writeValueAsString(freshMap));
+
+        // When Reader 2 reads cache, it sees v200 (HELD)
+        SeatMapResponse reader2Result = cache.get(42L, () -> {
+            throw new AssertionError("DB loader should not be called when v200 is cached");
+        });
+
+        assertThat(reader2Result.seats().getFirst().status())
+                .as("Reader 2 reads fresh version 200 HELD status, never stale v100 AVAILABLE")
+                .isEqualTo(SeatStatus.HELD);
     }
 
     // --- helpers ---

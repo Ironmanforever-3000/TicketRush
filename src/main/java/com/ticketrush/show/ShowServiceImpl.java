@@ -21,6 +21,7 @@ import com.ticketrush.show.dto.ShowUpdateRequest;
 import com.ticketrush.venue.Venue;
 import com.ticketrush.venue.VenueRepository;
 import com.ticketrush.venue.dto.VenueLayout;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,9 @@ public class ShowServiceImpl implements ShowService {
     private final SeatGenerator seatGenerator;
     private final ObjectMapper objectMapper;
     private final SeatMapCache seatMapCache;
+
+    @Value("${app.cache.enabled:true}")
+    private boolean cacheEnabled = true;
 
     public ShowServiceImpl(ShowRepository showRepository, EventRepository eventRepository, VenueRepository venueRepository,
                            SeatTierRepository seatTierRepository, SeatRepository seatRepository,
@@ -135,8 +139,14 @@ public class ShowServiceImpl implements ShowService {
     @Override
     @Transactional(readOnly = true)
     public SeatMapResponse getSeatMap(Long id) {
-        findShowOrThrow(id);
-        return seatMapCache.get(id, () -> loadSeatMapFromDb(id));
+        if (!cacheEnabled) {
+            findShowOrThrow(id);
+            return loadSeatMapFromDb(id);
+        }
+        return seatMapCache.get(id, () -> {
+            findShowOrThrow(id);
+            return loadSeatMapFromDb(id);
+        });
     }
 
     /** Direct DB load — used as the cache-miss callback. */

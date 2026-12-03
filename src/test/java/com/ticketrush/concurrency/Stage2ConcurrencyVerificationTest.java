@@ -4,7 +4,6 @@ import com.ticketrush.AbstractIntegrationTest;
 import com.ticketrush.auth.Role;
 import com.ticketrush.booking.BookingCreationResult;
 import com.ticketrush.booking.BookingRequest;
-import com.ticketrush.booking.BookingResponse;
 import com.ticketrush.booking.BookingService;
 import com.ticketrush.event.Event;
 import com.ticketrush.event.EventStatus;
@@ -17,7 +16,6 @@ import com.ticketrush.seat.SeatTier;
 import com.ticketrush.seat.SeatUnavailableException;
 import com.ticketrush.show.Show;
 import com.ticketrush.show.ShowStatus;
-import com.ticketrush.user.User;
 import com.ticketrush.venue.Venue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -241,7 +239,7 @@ public class Stage2ConcurrencyVerificationTest extends AbstractIntegrationTest {
         TestUser customer = createUser(Role.CUSTOMER);
 
         // Create hold
-        HoldResponse hold = holdService.createHold(showId, new HoldRequest(customer.id(), seatIds));
+        holdService.createHold(showId, new HoldRequest(customer.id(), seatIds));
 
         UUID idempotencyKey = UUID.randomUUID();
         BookingRequest bookingReq = new BookingRequest(showId, seatIds);

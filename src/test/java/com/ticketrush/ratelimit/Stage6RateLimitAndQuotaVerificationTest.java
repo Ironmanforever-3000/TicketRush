@@ -10,7 +10,6 @@ import com.ticketrush.show.Show;
 import com.ticketrush.show.ShowStatus;
 import com.ticketrush.venue.Venue;
 import com.ticketrush.waitingroom.WaitingRoomService;
-import com.ticketrush.waitingroom.WaitingRoomTokenService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,11 +17,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
-import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -30,7 +27,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -43,9 +39,6 @@ class Stage6RateLimitAndQuotaVerificationTest extends AbstractIntegrationTest {
 
     @Autowired
     private WaitingRoomService waitingRoomService;
-
-    @Autowired
-    private WaitingRoomTokenService tokenService;
 
     @Autowired
     private StringRedisTemplate redisTemplate;
@@ -77,7 +70,6 @@ class Stage6RateLimitAndQuotaVerificationTest extends AbstractIntegrationTest {
         // 3. Test HTTP layer headers using mock request with login policy (capacity 5)
         // Send requests with a unique test client IP via X-Forwarded-For or direct
         TestUser customer = createUser(Role.CUSTOMER);
-        String uniqueEmail = "rl-test-" + UUID.randomUUID() + "@test.local";
         // Create an event for testing endpoint
         Venue venue = createVenue("Venue RL");
         var event = createEvent(customer, venue, "Event RL");

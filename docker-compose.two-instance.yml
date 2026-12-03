@@ -19,6 +19,7 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      APP_CACHE_ENABLED: ${APP_CACHE_ENABLED:-true}
     restart: unless-stopped
 
   api-b:
@@ -40,6 +41,7 @@ services:
       SPRING_DATA_REDIS_PORT: 6379
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      APP_CACHE_ENABLED: ${APP_CACHE_ENABLED:-true}
     restart: unless-stopped
 
   nginx:

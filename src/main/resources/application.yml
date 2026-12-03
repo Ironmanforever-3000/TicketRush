@@ -2,15 +2,22 @@ spring:
   application:
     name: ticketrush
   lifecycle:
-    timeout-per-shutdown-phase: 30s
+    timeout-per-shutdown-phase: 45s
+  threads:
+    virtual:
+      enabled: ${SPRING_THREADS_VIRTUAL_ENABLED:true}
 
   datasource:
-    url: jdbc:postgresql://localhost:5433/ticketrush?options=-c%20TimeZone%3DUTC
-    username: ticketrush
-    password: ticketrush_password
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 50
+      maximum-pool-size: ${HIKARI_MAX_POOL_SIZE:25}
+      minimum-idle: 10
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
 
   jpa:
     hibernate:
@@ -34,7 +41,7 @@ spring:
         enabled: false
 
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
   shutdown: graceful
 
 management:
@@ -45,16 +52,32 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+      show-components: when-authorized
+      probes:
+        enabled: true
+        add-additional-paths: true
+      group:
+        liveness:
+          include: livenessState
+          additional-path: "server:/livez"
+        readiness:
+          include: readinessState,postgres
+          additional-path: "server:/readyz"
 
 app:
+  cache:
+    enabled: ${APP_CACHE_ENABLED:true}
+  holds:
+    redis-fast-path:
+      enabled: ${APP_HOLDS_REDIS_FAST_PATH_ENABLED:false}
   websocket:
-    allowed-origins: http://localhost:5173
+    allowed-origins: ${WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173}
   jwt:
     issuer: ticketrush-api
-    secret-base64: "eW91ci0yNTYtYml0LXNlY3JldC15b3VyLTI1Ni1iaXQtc2VjcmV0" # base64 of "your-256-bit-secret-your-256-bit-secret"
+    secret-base64: ${JWT_SECRET_BASE64}
     access-token-expiration: 900
   ticket:
-    secret: ${TICKET_SECRET:ticket-secret-must-be-at-least-32-bytes-long!}
+    secret: ${TICKET_SECRET}
   checkin:
     opens-before-start: PT3H
     closes-after-start: PT12H
@@ -78,3 +101,4 @@ app:
     max-delay-ms: 10000
     pending-idle-seconds: 30
     idempotency-ttl-days: 14
+    shutdown-drain-timeout-ms: 35000

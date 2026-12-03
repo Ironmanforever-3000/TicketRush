@@ -5,50 +5,55 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
+import java.util.Collections;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 /**
- * Versioned seatmap cache that prevents stale-data resurrection.
+ * Versioned seatmap cache that prevents stale-data resurrection and cache stampedes.
  *
  * <h3>Why versioned?</h3>
- * A naive delete-on-write cache is vulnerable to this interleaving:
+ * A naive delete-on-write cache is vulnerable to the stale-write race:
  * <ol>
  *   <li>Reader R loads DB snapshot (seat A1 = AVAILABLE)</li>
  *   <li>Writer W updates A1 → HELD, then deletes cache key</li>
- *   <li>Reader R (still running) writes the stale snapshot to cache</li>
+ *   <li>Reader R (delayed) writes the stale snapshot to cache</li>
  * </ol>
- * Now the cache says A1 = AVAILABLE when it is actually HELD — a resurrection bug.
+ * Now cache serves AVAILABLE when DB has HELD.
  *
- * <h3>Fix: version keys</h3>
- * Every seat-state change bumps the version counter (using the monotonic outbox event id).
- * Cache data keys include the version: {@code ticketrush:cache:seatmap:data:{showId}:v{version}}.
- * A reader that loaded data at version V will write it under key vV — but the version counter
- * has already moved to V+1, so the next reader fetches v(V+1), finds a miss, and loads fresh
- * data. The stale vV key simply expires via TTL.
+ * <h3>Versioned Resolution</h3>
+ * The monotonic outbox event id represents the authoritative seatmap version.
+ * Cache data keys are keyed as: {@code ticketrush:cache:seatmap:data:{showId}:v{version}}.
+ * Any delayed reader will write to an obsolete version key that is never read again.
  *
- * <h3>Stampede protection</h3>
- * A SET NX lock ({@code ticketrush:cache:seatmap:lock:{showId}}, 3 s TTL) prevents N concurrent
- * cache misses from all hitting Postgres. The winner loads; the losers wait briefly and retry
- * the cache, or fall through to DB (never blocking the hold path).
+ * <h3>Stampede Protection</h3>
+ * SET NX lock ({@code ticketrush:cache:seatmap:lock:{showId}}, 5s TTL) with Lua compare-and-delete
+ * ensures only one thread refills the cache on a miss. Contending threads enter a bounded jittered
+ * retry wait (up to 20 attempts ~40-60ms) and fall back safely to DB if needed without failing.
  */
 @Component
 public class SeatMapCache {
 
     private static final Logger log = LoggerFactory.getLogger(SeatMapCache.class);
 
-    private static final String VERSION_PREFIX = "ticketrush:cache:seatmap:version:";
-    private static final String DATA_PREFIX    = "ticketrush:cache:seatmap:data:";
-    private static final String LOCK_PREFIX    = "ticketrush:cache:seatmap:lock:";
+    private static final Duration DATA_BASE_TTL = Duration.ofSeconds(60);
+    private static final Duration VERSION_TTL   = Duration.ofHours(1);
+    private static final Duration LOCK_TTL      = Duration.ofSeconds(5);
+    private static final int MAX_RETRIES        = 20;
 
-    private static final Duration DATA_TTL    = Duration.ofSeconds(10);
-    private static final Duration VERSION_TTL = Duration.ofHours(1);
-    private static final Duration LOCK_TTL    = Duration.ofSeconds(3);
-    private static final long RETRY_WAIT_MS   = 50;
+    private static final RedisScript<Long> UNLOCK_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class
+    );
 
     private final StringRedisTemplate redis;
     private final ObjectMapper mapper;
@@ -67,11 +72,12 @@ public class SeatMapCache {
      * @param dbLoader callback that fetches the seatmap from Postgres
      * @return the seatmap, from cache or freshly loaded
      */
-    public SeatMapResponse get(Long showId, java.util.function.Supplier<SeatMapResponse> dbLoader) {
+    public SeatMapResponse get(Long showId, Supplier<SeatMapResponse> dbLoader) {
+        // 1. Try cache read
         try {
-            String versionStr = redis.opsForValue().get(versionKey(showId));
+            String versionStr = redis.opsForValue().get(CacheKeyBuilder.seatmapVersionKey(showId));
             if (versionStr != null) {
-                String dataKey = dataKey(showId, versionStr);
+                String dataKey = CacheKeyBuilder.seatmapDataKey(showId, versionStr);
                 String cached = redis.opsForValue().get(dataKey);
                 if (cached != null) {
                     registry.counter("ticketrush.cache.hits", "cache", "seatmap").increment();
@@ -82,85 +88,100 @@ public class SeatMapCache {
             log.warn("SeatMapCache read failed for showId={}, falling through to DB", showId, e);
         }
 
-        // --- cache miss ---
+        // 2. Cache miss: stampede protection via SET NX
         registry.counter("ticketrush.cache.misses", "cache", "seatmap").increment();
 
-        // Stampede protection: try to acquire refill lock
+        String lockKey = CacheKeyBuilder.seatmapLockKey(showId);
+        String lockToken = UUID.randomUUID().toString();
         Boolean lockAcquired = false;
+
         try {
-            lockAcquired = redis.opsForValue().setIfAbsent(
-                    lockKey(showId), "1", LOCK_TTL);
+            lockAcquired = redis.opsForValue().setIfAbsent(lockKey, lockToken, LOCK_TTL);
         } catch (Exception e) {
             log.warn("SeatMapCache lock acquisition failed for showId={}", showId, e);
         }
 
         if (Boolean.TRUE.equals(lockAcquired)) {
-            // We hold the lock — load from DB, populate cache, release lock
             try {
+                // Winner thread: load from DB, write to versioned cache
                 SeatMapResponse data = dbLoader.get();
                 writeToCache(showId, data);
                 return data;
             } finally {
-                try { redis.delete(lockKey(showId)); } catch (Exception ignored) { /* best effort */ }
+                releaseLock(lockKey, lockToken);
             }
         }
 
-        // Someone else is loading — wait briefly, then check cache again
-        try {
-            TimeUnit.MILLISECONDS.sleep(RETRY_WAIT_MS);
-            String versionStr = redis.opsForValue().get(versionKey(showId));
-            if (versionStr != null) {
-                String cached = redis.opsForValue().get(dataKey(showId, versionStr));
-                if (cached != null) {
-                    registry.counter("ticketrush.cache.hits", "cache", "seatmap").increment();
-                    return mapper.readValue(cached, new TypeReference<SeatMapResponse>() {});
+        // 3. Contending threads: bounded jittered retry loop (up to 20 attempts, ~40-60ms)
+        for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+            try {
+                long sleepMs = 40 + ThreadLocalRandom.current().nextLong(21);
+                TimeUnit.MILLISECONDS.sleep(sleepMs);
+
+                String versionStr = redis.opsForValue().get(CacheKeyBuilder.seatmapVersionKey(showId));
+                if (versionStr != null) {
+                    String cached = redis.opsForValue().get(CacheKeyBuilder.seatmapDataKey(showId, versionStr));
+                    if (cached != null) {
+                        registry.counter("ticketrush.cache.hits", "cache", "seatmap").increment();
+                        return mapper.readValue(cached, new TypeReference<SeatMapResponse>() {});
+                    }
                 }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                log.warn("SeatMapCache retry-read attempt={} failed for showId={}", attempt, showId, e);
             }
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            log.warn("SeatMapCache retry-read failed for showId={}", showId, e);
         }
 
-        // Still no cache — just load from DB (never block user requests)
+        // 4. Fallback to DB if cache is still not ready (never block or fail caller)
         return dbLoader.get();
     }
 
     /**
-     * Bump the version for a show. Called from {@code SeatStateOutboxWriter.write()}.
-     * Uses the outbox event id as the version — guaranteed monotonically increasing.
-     *
-     * @param showId        the show whose seatmap version to bump
-     * @param outboxEventId the id of the outbox row (monotonic, used as version)
+     * Bump the version for a show. Uses monotonic outbox event id.
      */
     public void bumpVersion(Long showId, Long outboxEventId) {
         try {
-            redis.opsForValue().set(versionKey(showId), outboxEventId.toString(), VERSION_TTL);
+            redis.opsForValue().set(
+                    CacheKeyBuilder.seatmapVersionKey(showId),
+                    outboxEventId.toString(),
+                    VERSION_TTL
+            );
         } catch (Exception e) {
             log.warn("SeatMapCache version bump failed for showId={}, eventId={}", showId, outboxEventId, e);
         }
     }
 
-    // --- internals ---
-
     private void writeToCache(Long showId, SeatMapResponse data) {
         try {
-            // Read the current version (may have been bumped during our DB load — that's fine,
-            // the data we loaded is at least as fresh as the moment we started the query).
-            String versionStr = redis.opsForValue().get(versionKey(showId));
+            String versionStr = redis.opsForValue().get(CacheKeyBuilder.seatmapVersionKey(showId));
             if (versionStr == null) {
-                // No version yet (first load, or key expired) — use "0"
                 versionStr = "0";
-                redis.opsForValue().set(versionKey(showId), versionStr, VERSION_TTL);
+                redis.opsForValue().set(CacheKeyBuilder.seatmapVersionKey(showId), versionStr, VERSION_TTL);
             }
             String json = mapper.writeValueAsString(data);
-            redis.opsForValue().set(dataKey(showId, versionStr), json, DATA_TTL);
+            Duration ttl = jittered(DATA_BASE_TTL);
+            redis.opsForValue().set(CacheKeyBuilder.seatmapDataKey(showId, versionStr), json, ttl);
         } catch (Exception e) {
             log.warn("SeatMapCache write failed for showId={}", showId, e);
         }
     }
 
-    private String versionKey(Long showId) { return VERSION_PREFIX + showId; }
-    private String dataKey(Long showId, String version) { return DATA_PREFIX + showId + ":v" + version; }
-    private String lockKey(Long showId) { return LOCK_PREFIX + showId; }
+    private void releaseLock(String lockKey, String lockToken) {
+        try {
+            redis.execute(UNLOCK_SCRIPT, Collections.singletonList(lockKey), lockToken);
+        } catch (Exception e) {
+            try {
+                redis.delete(lockKey);
+            } catch (Exception ignored) {
+                // best effort
+            }
+        }
+    }
+
+    private Duration jittered(Duration base) {
+        long jitterBound = base.toMillis() / 5 + 1; // max 20% jitter
+        return base.plusMillis(ThreadLocalRandom.current().nextLong(0, jitterBound));
+    }
 }

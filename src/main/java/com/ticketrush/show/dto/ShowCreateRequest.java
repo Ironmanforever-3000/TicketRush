@@ -15,6 +15,6 @@ public record ShowCreateRequest(
     @NotNull OffsetDateTime saleOpensAt,
     OffsetDateTime saleClosesAt,
     @NotNull ShowStatus status,
-    @NotEmpty @Valid List<SeatTierRequest> tiers
+    @NotEmpty List<@Valid SeatTierRequest> tiers
 ) {}
 

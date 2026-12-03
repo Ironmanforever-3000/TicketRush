@@ -25,7 +25,16 @@ public class SecurityConfig {
             .exceptionHandling(e -> e.authenticationEntryPoint(errors).accessDeniedHandler(errors))
             .authorizeHttpRequests(auth -> auth
                 // public
-                .requestMatchers("/api/v1/auth/**", "/health", "/actuator/health", "/gate.html").permitAll()
+                .requestMatchers(
+                        "/api/v1/auth/**",
+                        "/health",
+                        "/livez",
+                        "/readyz",
+                        "/actuator/health",
+                        "/actuator/health/liveness",
+                        "/actuator/health/readiness",
+                        "/gate.html"
+                ).permitAll()
                 .requestMatchers("/ws/**").permitAll()
                 // waiting room (must come BEFORE generic /api/v1/shows/** GET permitAll)
                 .requestMatchers(HttpMethod.POST, "/api/v1/shows/*/waiting-room/admit").hasAnyRole("ORGANIZER", "ADMIN")

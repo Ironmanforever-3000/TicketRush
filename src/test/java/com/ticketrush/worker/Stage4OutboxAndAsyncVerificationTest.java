@@ -19,7 +19,6 @@ import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamRecords;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,8 +40,6 @@ public class Stage4OutboxAndAsyncVerificationTest extends AbstractWorkerIntegrat
     @Autowired private PendingMessageReclaimer reclaimer;
     @Autowired private SalesAggregationHandler salesHandler;
     @Autowired private TicketQrHandler ticketQrHandler;
-    @Autowired private DeadLetterPublisher deadLetterPublisher;
-    @Autowired private ObjectMapper objectMapper;
 
     @Value("${app.events.dead-letter-stream:ticketrush:dead-letter}")
     private String deadLetterStream;
@@ -174,6 +171,7 @@ public class Stage4OutboxAndAsyncVerificationTest extends AbstractWorkerIntegrat
 
     @Test
     @DisplayName("4. Dead-Letter Handling: Failed message exceeding max deliveries routed to DLQ & acked from stream")
+    @SuppressWarnings("unchecked")
     void deadLetter_routedToDlqAndAcked() {
         String testGroup = "ticket-generation";
         groupInit.ensureGroup(testGroup);
@@ -214,6 +212,7 @@ public class Stage4OutboxAndAsyncVerificationTest extends AbstractWorkerIntegrat
 
     @Test
     @DisplayName("5. Pending Message Reclaimer: Sweeper claims abandoned messages from crashed workers via XCLAIM")
+    @SuppressWarnings("unchecked")
     void pendingMessageReclaimer_claimsAndProcessesAbandonedMessages() {
         String testGroup = "sales-aggregation";
         groupInit.ensureGroup(testGroup);
