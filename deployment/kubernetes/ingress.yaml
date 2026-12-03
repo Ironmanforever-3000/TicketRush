@@ -1,0 +1,26 @@
+# Public Ingress routes ONLY client application prefixes (/api and /ws).
+# Actuator metrics and scrape endpoints (/actuator/prometheus) are intentionally NOT exposed here.
+# In production, specify spec.rules[].host and spec.tls (e.g. via cert-manager).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ticketrush-ingress
+  namespace: ticketrush
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: ticketrush
+                port:
+                  number: 80
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: ticketrush
+                port:
+                  number: 80

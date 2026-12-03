@@ -1,0 +1,18 @@
+spring:
+  main:
+    web-application-type: none
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: none
+
+app:
+  outbox:
+    publisher-enabled: false
+  redis:
+    listener:
+      enabled: false
+  worker:
+    enabled: false
+    autostart: false

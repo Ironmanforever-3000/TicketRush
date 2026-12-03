@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.TestPropertySource;
 
 import java.time.Duration;
 import java.util.Set;
@@ -13,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+@TestPropertySource(properties = "app.events.stream=ticketrush:events:graceful-shutdown-test")
 class GracefulShutdownTest extends AbstractWorkerIntegrationTest {
     @Autowired StreamConsumerRunner runner;
     @Autowired ConsumerGroupInitializer init;

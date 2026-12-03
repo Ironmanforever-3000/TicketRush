@@ -8,7 +8,7 @@ import org.springframework.web.socket.messaging.SessionConnectedEvent;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 @Component
-@Profile("!worker")
+@Profile("!worker & !migrate")
 public class WebSocketConnectionListener {
     private final ConnectionTracker tracker;
 

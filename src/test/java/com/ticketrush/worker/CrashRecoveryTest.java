@@ -6,6 +6,7 @@ import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.ticketrush.ticket.TicketRepository;
@@ -14,6 +15,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestPropertySource(properties = "app.events.stream=ticketrush:events:crash-recovery-test")
 class CrashRecoveryTest extends AbstractWorkerIntegrationTest {
     @Autowired TicketQrHandler ticketHandler;
     @Autowired PendingMessageReclaimer reclaimer;

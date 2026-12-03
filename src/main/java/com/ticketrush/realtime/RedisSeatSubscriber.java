@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 @Component
-@Profile("!worker")
+@Profile("!worker & !migrate")
 public class RedisSeatSubscriber implements MessageListener {
     private static final Logger log = LoggerFactory.getLogger(RedisSeatSubscriber.class);
     private final ObjectMapper mapper;

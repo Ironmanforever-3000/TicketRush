@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ticketrush
+  namespace: ticketrush
+  labels:
+    app: ticketrush
+    component: api
+spec:
+  selector:
+    app: ticketrush
+    component: api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+  type: ClusterIP

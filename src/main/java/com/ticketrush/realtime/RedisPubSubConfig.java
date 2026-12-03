@@ -9,7 +9,7 @@ import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 @Configuration
-@Profile("!worker")                              // REQUIRED: depends on SimpMessagingTemplate
+@Profile("!worker & !migrate")                     // REQUIRED: depends on SimpMessagingTemplate
 @ConditionalOnProperty(name = "app.redis.listener.enabled", matchIfMissing = true)
 public class RedisPubSubConfig {
 

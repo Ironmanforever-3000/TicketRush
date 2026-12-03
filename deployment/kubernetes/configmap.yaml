@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ticketrush-config
+  namespace: ticketrush
+data:
+  SERVER_PORT: "8080"
+  DB_URL: "jdbc:postgresql://ticketrush-postgres:5432/ticketrush"
+  REDIS_HOST: "ticketrush-redis"
+  REDIS_PORT: "6379"
+  WEBSOCKET_ALLOWED_ORIGINS: "http://localhost:8088,http://localhost:5173"
+  SPRING_THREADS_VIRTUAL_ENABLED: "true"
+  HIKARI_MAX_POOL_SIZE: "25"
+  APP_CACHE_ENABLED: "true"
+  APP_HOLDS_REDIS_FAST_PATH_ENABLED: "false"

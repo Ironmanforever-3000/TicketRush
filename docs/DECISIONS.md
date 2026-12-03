@@ -135,3 +135,14 @@ We split Kubernetes health probes strictly into independent `liveness` and `read
 - **Spring Boot `4.1.1` probe alias validation:** `AdditionalHealthEndpointPath.validateValue()` enforces single-segment paths (`'value' must contain only one segment.`), rejecting multi-segment aliases such as `"server:/health/live"`. We therefore configure `"server:/livez"` and `"server:/readyz"` (matching Spring Boot 4's `AvailabilityProbesHealthEndpointGroups` defaults) and permit `/livez`, `/readyz`, `/actuator/health`, `/actuator/health/liveness`, and `/actuator/health/readiness` in `SecurityConfig` while keeping `show-details: when-authorized` and `show-components: when-authorized`.
 - **Shutdown ordering:** `server.shutdown=graceful` and `spring.lifecycle.timeout-per-shutdown-phase=45s` (`45,000 ms`) exceed `StreamConsumerRunner`'s `app.worker.shutdown-drain-timeout-ms=35000` (`35,000 ms`) by 10 seconds so in-flight HTTP requests and Redis Stream consumer jobs finish draining cleanly on `SIGTERM`.
 
+## 010 — Separate Flyway Migration Job & HPA Scaling Signals
+
+1. **Dedicated `migrate` profile & Kubernetes `Job` (vs. per-Pod boot migration):**
+   - `spring.flyway.enabled` is explicitly `false` on default/`api` and `worker` runtime profiles, and `true` ONLY under `--spring.profiles.active=migrate`.
+   - `FlywayMigrationRunner` (`@Profile("migrate")`, `CommandLineRunner`) with `spring.main.web-application-type=none` and `@Profile("!migrate")` on `SchedulingConfig` + API/Redis/WebSocket beans runs `flyway.migrate()` exactly once and calls `System.exit(0)` on success or `System.exit(1)` on error, without starting Netty/Tomcat, Redis Stream listeners, or scheduled jobs.
+   - This prevents concurrent Flyway lock races across scaling replicas and allows the CD pipeline to halt rolling updates immediately if schema migration fails.
+2. **CPU-based HPA v1 & future signal evolution:**
+   - The initial `HorizontalPodAutoscaler` (`autoscaling/v2`, `minReplicas: 2`, `maxReplicas: 6`) scales on CPU utilization (`70%`) because CPU metrics are built into Kubernetes `metrics-server` without custom Prometheus Adapter wiring.
+   - **Limitation & next evolution:** Ticket rush bottlenecks often manifest in HTTP request concurrency/latency (`http_server_requests_seconds`), HikariCP connection wait (`hikaricp_connections_pending`), or Redis Stream consumer lag (`XPENDING` / `XLEN`) before Pod CPU saturates. Once the Prometheus Adapter or KEDA is added, scale the API Deployment on request-rate/p99 latency and the worker Deployment on Redis Stream consumer lag.
+
+

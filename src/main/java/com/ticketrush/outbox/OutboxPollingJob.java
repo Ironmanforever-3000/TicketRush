@@ -7,7 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 @Component
-@Profile("!worker")
+@Profile("!worker & !migrate")
 public class OutboxPollingJob {
     private static final Logger log = LoggerFactory.getLogger(OutboxPollingJob.class);
     private final OutboxBatchService batchService;

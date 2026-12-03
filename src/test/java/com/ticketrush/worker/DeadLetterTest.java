@@ -8,12 +8,14 @@ import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.ReadOffset;
 import org.springframework.data.redis.connection.stream.StreamOffset;
 import org.springframework.data.redis.connection.stream.StreamReadOptions;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestPropertySource(properties = "app.events.stream=ticketrush:events:dead-letter-test")
 class DeadLetterTest extends AbstractWorkerIntegrationTest {
     @Autowired StreamMessageProcessor processor;
     @Autowired PendingMessageReclaimer reclaimer;

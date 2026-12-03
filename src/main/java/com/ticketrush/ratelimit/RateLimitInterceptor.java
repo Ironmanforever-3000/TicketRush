@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.Set;
 
 @Component
-@Profile("!worker")
+@Profile("!worker & !migrate")
 public class RateLimitInterceptor implements HandlerInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(RateLimitInterceptor.class);

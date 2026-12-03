@@ -1,0 +1,62 @@
+# Background Redis Stream consumer worker Deployment (profile=worker).
+# Runs headless without HTTP server; consumes async ticket-generation, email, and sales events.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticketrush-worker
+  namespace: ticketrush
+  labels:
+    app: ticketrush
+    component: worker
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: ticketrush
+      component: worker
+  template:
+    metadata:
+      labels:
+        app: ticketrush
+        component: worker
+    spec:
+      # Must exceed Spring timeout-per-shutdown-phase (45s) and StreamConsumerRunner drain (35s).
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: ticketrush-worker
+          image: ghcr.io/ironmanforever-3000/ticketrush:v0.2.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--spring.profiles.active=worker"
+          env:
+            - name: SPRING_FLYWAY_ENABLED
+              value: "false"
+            - name: APP_WORKER_ENABLED
+              value: "true"
+          envFrom:
+            - configMapRef:
+                name: ticketrush-config
+            - secretRef:
+                name: ticketrush-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          # Unvalidated starting point before Stage 8 load validation.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi

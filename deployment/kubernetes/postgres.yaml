@@ -1,0 +1,79 @@
+# Learning-cluster PostgreSQL tier (k3d single-VM environment).
+# In production, database lifecycle is strictly separate: use managed RDS / Cloud SQL with automated backups.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ticketrush-postgres
+  namespace: ticketrush
+spec:
+  serviceName: ticketrush-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ticketrush-postgres
+  template:
+    metadata:
+      labels:
+        app: ticketrush-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+              name: postgres
+          env:
+            - name: POSTGRES_DB
+              value: ticketrush
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ticketrush-secrets
+                  key: DB_USERNAME
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ticketrush-secrets
+                  key: DB_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ticketrush-postgres
+  namespace: ticketrush
+spec:
+  selector:
+    app: ticketrush-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+  type: ClusterIP
