@@ -1,0 +1,25 @@
+# Restricts internal Actuator Prometheus management port (8081) exclusively to Prometheus Pods
+# running in the 'monitoring' namespace. Public Ingress traffic (port 8080) stays isolated.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ticketrush-restrict-metrics-port
+  namespace: ticketrush
+spec:
+  podSelector:
+    matchLabels:
+      app: ticketrush
+      component: api
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 8081

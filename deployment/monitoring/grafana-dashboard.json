@@ -1,0 +1,217 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "id": 1,
+      "targets": [
+        {
+          "expr": "sum by (uri, method, status) (rate(http_server_requests_seconds_count{namespace=\"ticketrush\"}[1m]))",
+          "legendFormat": "{{method}} {{uri}} [{{status}}]"
+        }
+      ],
+      "title": "HTTP Request Rate by Route / Method / Status",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0 } },
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 0 },
+      "id": 2,
+      "targets": [
+        {
+          "expr": "100 * sum(rate(http_server_requests_seconds_count{namespace=\"ticketrush\", status=~\"5..\"}[1m])) / clamp_min(sum(rate(http_server_requests_seconds_count{namespace=\"ticketrush\"}[1m])), 1e-9)",
+          "legendFormat": "5xx error %"
+        }
+      ],
+      "title": "5xx Error Rate (%)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "id": 3,
+      "targets": [
+        {
+          "expr": "max(ticketrush_booking_seats_sold{namespace=\"ticketrush\"})",
+          "legendFormat": "Confirmed Seats Sold (PG)"
+        }
+      ],
+      "title": "Seats Sold (Durable PostgreSQL)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 4 },
+      "id": 4,
+      "targets": [
+        {
+          "expr": "max(ticketrush_booking_active_holds{namespace=\"ticketrush\"})",
+          "legendFormat": "Active Holds (PG)"
+        }
+      ],
+      "title": "Active Seat Holds (PostgreSQL)",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "id": 5,
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_requests_seconds_bucket{namespace=\"ticketrush\"}[1m])))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{namespace=\"ticketrush\"}[1m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{namespace=\"ticketrush\"}[1m])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "title": "HTTP Request Latency (p50 / p95 / p99)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "id": 6,
+      "targets": [
+        {
+          "expr": "sum by (pod) (hikaricp_connections_active{namespace=\"ticketrush\"})",
+          "legendFormat": "{{pod}} active"
+        },
+        {
+          "expr": "sum by (pod) (hikaricp_connections_idle{namespace=\"ticketrush\"})",
+          "legendFormat": "{{pod}} idle"
+        },
+        {
+          "expr": "sum by (pod) (hikaricp_connections_pending{namespace=\"ticketrush\"})",
+          "legendFormat": "{{pod}} pending"
+        }
+      ],
+      "title": "HikariCP Pool (Active / Idle / Pending)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "id": 7,
+      "targets": [
+        {
+          "expr": "sum by (pod, area) (jvm_memory_used_bytes{namespace=\"ticketrush\"})",
+          "legendFormat": "{{pod}} {{area}}"
+        }
+      ],
+      "title": "JVM Heap & Non-Heap Memory Used",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "id": 8,
+      "targets": [
+        {
+          "expr": "sum by (pod) (rate(jvm_gc_pause_seconds_sum{namespace=\"ticketrush\"}[1m]))",
+          "legendFormat": "{{pod}} GC pause rate"
+        },
+        {
+          "expr": "max by (pod) (jvm_threads_live_threads{namespace=\"ticketrush\"})",
+          "legendFormat": "{{pod}} live threads"
+        }
+      ],
+      "title": "JVM GC Pause Rate & Live Threads",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "id": 9,
+      "targets": [
+        {
+          "expr": "sum(rate(ticketrush_ratelimit_execution_time_seconds_sum{namespace=\"ticketrush\"}[1m])) / clamp_min(sum(rate(ticketrush_ratelimit_execution_time_seconds_count{namespace=\"ticketrush\"}[1m])), 1e-9)",
+          "legendFormat": "Redis RateLimit avg latency (s)"
+        },
+        {
+          "expr": "sum(rate(ticketrush_ratelimit_redis_errors_total{namespace=\"ticketrush\"}[1m]))",
+          "legendFormat": "Redis error rate/s"
+        },
+        {
+          "expr": "max(ticketrush_events_stream_pending{namespace=\"ticketrush\"})",
+          "legendFormat": "Stream pending lag"
+        },
+        {
+          "expr": "max(ticketrush_outbox_unpublished{namespace=\"ticketrush\"})",
+          "legendFormat": "Outbox unpublished"
+        }
+      ],
+      "title": "Redis Latency / Errors & Stream Consumer Lag",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short" } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "id": 10,
+      "targets": [
+        {
+          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"ticketrush\", container=\"ticketrush\"}[1m]))",
+          "legendFormat": "{{pod}} CPU cores"
+        },
+        {
+          "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"ticketrush\", container=\"ticketrush\"}) / 1048576",
+          "legendFormat": "{{pod}} mem (MiB)"
+        }
+      ],
+      "title": "Pod CPU & Working Set Memory",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "id": 11,
+      "targets": [
+        {
+          "expr": "kube_deployment_status_replicas_available{namespace=\"ticketrush\", deployment=\"ticketrush\"}",
+          "legendFormat": "Available Replicas"
+        },
+        {
+          "expr": "kube_horizontalpodautoscaler_status_desired_replicas{namespace=\"ticketrush\", horizontalpodautoscaler=\"ticketrush\"}",
+          "legendFormat": "HPA Desired Replicas"
+        },
+        {
+          "expr": "sum(kube_pod_container_status_restarts_total{namespace=\"ticketrush\", container=\"ticketrush\"})",
+          "legendFormat": "Container Restarts"
+        }
+      ],
+      "title": "Deployment Replicas, HPA Desired & Restarts",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "tags": ["ticketrush", "phase8", "kubernetes"],
+  "templating": { "list": [] },
+  "time": { "from": "now-15m", "to": "now" },
+  "title": "TicketRush Production Observability",
+  "uid": "ticketrush-phase8"
+}

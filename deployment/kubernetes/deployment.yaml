@@ -32,11 +32,13 @@ spec:
         fsGroup: 65532
       containers:
         - name: ticketrush
-          image: ghcr.io/ironmanforever-3000/ticketrush:v0.2.0
+          image: ghcr.io/ironmanforever-3000/ticketrush:v0.3.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
+            - name: management
+              containerPort: 8081
           envFrom:
             - configMapRef:
                 name: ticketrush-config

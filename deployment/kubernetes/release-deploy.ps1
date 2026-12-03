@@ -18,6 +18,13 @@ kubectl apply -f (Join-Path $scriptDir "configmap.yaml")
 kubectl apply -f (Join-Path $scriptDir "service.yaml")
 kubectl apply -f (Join-Path $scriptDir "ingress.yaml")
 kubectl apply -f (Join-Path $scriptDir "hpa.yaml")
+$netPol = Join-Path $scriptDir "network-policy.yaml"
+if (Test-Path $netPol) { kubectl apply -f $netPol }
+$monDir = Join-Path (Split-Path -Parent $scriptDir) "monitoring"
+$svcMetrics = Join-Path $monDir "service-metrics.yaml"
+$svcMonitor = Join-Path $monDir "service-monitor.yaml"
+if (Test-Path $svcMetrics) { kubectl apply -f $svcMetrics }
+if (Test-Path $svcMonitor) { kubectl apply -f $svcMonitor }
 
 Write-Output "=== [2/5] Launch dedicated Flyway migration Job ($jobName) ==="
 $jobTemplatePath = if ($MigrationYamlOverride -ne "") { $MigrationYamlOverride } else { Join-Path $scriptDir "migration-job.yaml" }

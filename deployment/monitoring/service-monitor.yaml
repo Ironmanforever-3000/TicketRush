@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ticketrush
+  namespace: ticketrush
+  labels:
+    release: monitoring
+    app: ticketrush
+spec:
+  selector:
+    matchLabels:
+      app: ticketrush
+      component: metrics
+  namespaceSelector:
+    matchNames:
+      - ticketrush
+  endpoints:
+    - port: management
+      path: /actuator/prometheus
+      interval: 15s
+      scrapeTimeout: 10s

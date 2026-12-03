@@ -14,6 +14,13 @@ kubectl apply -f "${SCRIPT_DIR}/configmap.yaml"
 kubectl apply -f "${SCRIPT_DIR}/service.yaml"
 kubectl apply -f "${SCRIPT_DIR}/ingress.yaml"
 kubectl apply -f "${SCRIPT_DIR}/hpa.yaml"
+if [ -f "${SCRIPT_DIR}/network-policy.yaml" ]; then
+  kubectl apply -f "${SCRIPT_DIR}/network-policy.yaml"
+fi
+if [ -d "${SCRIPT_DIR}/../monitoring" ]; then
+  kubectl apply -f "${SCRIPT_DIR}/../monitoring/service-metrics.yaml"
+  kubectl apply -f "${SCRIPT_DIR}/../monitoring/service-monitor.yaml" || true
+fi
 
 echo "=== [Stage 2/5] Run dedicated Flyway migration Job (${JOB_NAME}) with ${IMAGE_REF} ==="
 sed -e "s/name: ticketrush-migrate/name: ${JOB_NAME}/" \
